@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DEX Arbitrage Terminal — Selisih Harga Antar-DEX, LP Riil Terverifikasi</title>
+<meta name="description" content="Scanner arbitrase antar-DEX untuk token kecil: selisih harga dibandingkan sesudah fee, gas, bridge, dan geseran harga dari LP riil sisi kuotasi. Tanpa connect wallet, tanpa eksekusi.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span id="status-dot" class="dot dot-scan" aria-hidden="true"></span>
+    <div>
+      <h1>DEX ARBITRAGE TERMINAL</h1>
+      <p class="tagline">Selisih harga antar-DEX · token kecil · LP riil, bukan angka tampil</p>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <div class="scan-meta">
+      <span>Sumber: GeckoTerminal trending + DexScreener</span>
+      <span>Terakhir dipindai: <strong id="scan-time" class="num">—</strong></span>
+    </div>
+    <label class="auto"><input type="checkbox" id="auto-refresh"> Auto 60 dtk</label>
+    <button id="btn-scan" class="btn btn-primary">Pindai ulang</button>
+  </div>
+</header>
+
+<div id="errors" class="error-banner" hidden></div>
+
+<section class="kpis" aria-label="Status pasar">
+  <div class="kpi"><span class="kpi-label">Kandidat dipindai</span><span class="kpi-value num" id="kpi-candidates">—</span></div>
+  <div class="kpi"><span class="kpi-label">Rute terbentuk</span><span class="kpi-value num" id="kpi-routes">—</span></div>
+  <div class="kpi"><span class="kpi-label">LAYAK</span><span class="kpi-value num pos" id="kpi-layak">—</span></div>
+  <div class="kpi"><span class="kpi-label">TIPIS</span><span class="kpi-value num warn-text" id="kpi-tipis">—</span></div>
+  <div class="kpi kpi-wide"><span class="kpi-label">Bersih terbaik saat ini</span><span class="kpi-value num" id="kpi-best">—</span></div>
+</section>
+
+<section class="panel controls" aria-label="Pengaturan dan filter">
+  <div class="controls-grid">
+    <label>Modal ($)<input type="number" id="set-modal" min="1" step="any"></label>
+    <label>Fee DEX / sisi (%)<input type="number" id="set-fee" min="0" step="any"></label>
+    <label>Gas ($)<input type="number" id="set-gas" min="0" step="any"></label>
+    <label>Biaya bridge ($)<input type="number" id="set-bridge" min="0" step="any"></label>
+    <label>LP riil minimum ($)<input type="number" id="set-minlp" min="0" step="any"></label>
+    <label>FDV maksimum ($)<input type="number" id="set-maxfdv" min="0" step="any"></label>
+    <label>Volume 24j min ($)<input type="number" id="set-minvol" min="0" step="any"></label>
+    <label>Transaksi 24j min<input type="number" id="set-mintx" min="0" step="1"></label>
+  </div>
+  <div class="filters-grid">
+    <label>Chain
+      <select id="filter-chain">
+        <option value="all">Semua chain</option>
+        <option value="ethereum">Ethereum</option>
+        <option value="base">Base</option>
+        <option value="bsc">BNB Chain</option>
+        <option value="solana">Solana</option>
+      </select>
+    </label>
+    <label>Jenis rute
+      <select id="filter-type">
+        <option value="all">Semua jenis</option>
+        <option value="same-chain">Sesama chain antar-DEX</option>
+        <option value="cross-chain">Beda chain (bridge)</option>
+      </select>
+    </label>
+    <label>Urutkan
+      <select id="filter-sort">
+        <option value="net">Bersih % tertinggi</option>
+        <option value="gross">Selisih kotor tertinggi</option>
+        <option value="lp">LP riil terbesar</option>
+        <option value="vol">Volume terbesar</option>
+      </select>
+    </label>
+    <label>Cari token / kontrak<input type="search" id="filter-search" placeholder="simbol atau 0x…"></label>
+    <label class="check"><input type="checkbox" id="filter-good"> Hanya LAYAK / TIPIS</label>
+  </div>
+</section>
+
+<main class="layout">
+  <section class="panel routes-panel" aria-label="Tabel peluang arbitrase">
+    <div class="panel-head">
+      <h2>Peluang arbitrase</h2>
+      <span class="muted">Klik rute untuk rincian biaya &amp; gerbang LP riil</span>
+    </div>
+    <div class="routes-head" aria-hidden="true">
+      <span>Token</span><span>Beli</span><span></span><span>Jual</span>
+      <span class="num">Kotor</span><span class="num">Biaya</span><span class="num">Bersih</span><span>Verdict</span>
+    </div>
+    <div id="routes-body"><div class="empty">Memindai pool trending dan membandingkan harga antar-DEX…</div></div>
+  </section>
+
+  <aside class="panel detail-panel" aria-label="Detail rute terpilih">
+    <div class="panel-head"><h2>Detail rute</h2></div>
+    <div id="detail"><div class="empty">Pilih rute untuk melihat rincian biaya dan gerbang keamanannya.</div></div>
+  </aside>
+</main>
+
+<section class="panel" aria-label="Jenis rute">
+  <div class="panel-head"><h2>Tiga jenis rute — jangan tertukar</h2></div>
+  <div class="route-types">
+    <div>
+      <h3>1 · Sesama chain antar-DEX</h3>
+      <p>Beli di DEX A, jual di DEX B, chain sama. Tanpa bridge. Ini pemindaian bawaan halaman ini dan satu-satunya jenis yang verdict-nya penuh.</p>
+    </div>
+    <div>
+      <h3>2 · Beda chain, bridge tokennya</h3>
+      <p>Beli di chain A, bridge token yang sama ke chain B, jual di sana. Dukungan bridge token kecil <strong>tidak terverifikasi otomatis</strong> — labelnya selalu dinyatakan apa adanya dan wajib diperiksa manual.</p>
+    </div>
+    <div>
+      <h3>3 · Jual → bridge aset lain → beli lagi</h3>
+      <p>Ini <strong>bukan bridge token</strong> dan bukan arbitrase murni: kamu keluar dari posisi, memindahkan USDC/ETH, lalu masuk lagi. Halaman ini tidak menyajikannya sebagai peluang.</p>
+    </div>
+  </div>
+</section>
+
+<section class="panel" aria-label="Watchlist">
+  <div class="panel-head">
+    <h2>Watchlist kontrak</h2>
+    <span class="muted">Alamat kontrak persis, bukan simbol. Label sama di chain berbeda = rute beda chain.</span>
+  </div>
+  <form id="watch-form" class="watch-form">
+    <label>Label<input id="watch-label" required placeholder="mis. TOKENX"></label>
+    <label>Chain
+      <select id="watch-chain">
+        <option value="ethereum">Ethereum</option>
+        <option value="base">Base</option>
+        <option value="bsc">BNB Chain</option>
+        <option value="solana">Solana</option>
+      </select>
+    </label>
+    <label class="grow">Alamat kontrak<input id="watch-address" required placeholder="0x… / alamat Solana" class="num"></label>
+    <button class="btn btn-primary" type="submit">Tambah &amp; pindai</button>
+  </form>
+  <div id="watchlist-body"></div>
+</section>
+
+<details class="panel" aria-label="Kandidat tanpa rute">
+  <summary>Kandidat tanpa rute layak (<span id="noroute-count" class="num">0</span>) — beserta alasannya</summary>
+  <div id="noroute-body" class="noroute"></div>
+</details>
+
+<section class="layout layout-bottom">
+  <div class="panel">
+    <div class="panel-head"><h2>Metodologi</h2></div>
+    <ul class="doc-list">
+      <li>Kandidat: pool trending GeckoTerminal (Ethereum, Base, BNB Chain, Solana). Stablecoin, wrapped, LST, dan token mayor dikeluarkan; FDV di atas batas (bawaan $300 juta) dikeluarkan saat pemindaian, bukan sekadar disembunyikan.</li>
+      <li>Harga semua pool kontrak yang sama persis dibandingkan via DexScreener. Simbol sama beda kontrak tidak pernah digabung.</li>
+      <li><strong>LP riil sisi kuotasi</strong> = liquidity.usd − cadangan token × harga token. Angka LP total DexScreener menghitung sisi token pada harga tampil, jadi tidak dipakai menilai kecukupan LP — itulah sumber LP semu. Hanya pool berkuotasi stable/major yang boleh masuk verdict.</li>
+      <li>Harga acuan dari pool ber-LP riil terbesar; pool menyimpang &gt;15% dari acuan dikeluarkan. Gerbang lain: LP riil, volume 24j, dan transaksi 24j minimum.</li>
+      <li>Bersih = selisih kotor − fee 2 sisi − geseran harga kedua sisi (model constant-product dari LP riil) − gas − bridge bila beda chain.</li>
+      <li>LAYAK hanya bila bersih ≥1%, modal ≤5% LP riil sisi jual dan ≤10% sisi beli. Di luar itu TIPIS atau TIDAK, dengan alasannya tertulis. Selisih kotor &gt;5% di pool likuid dianggap anomali (harga basi / likuiditas terkonsentrasi) dan verdict-nya diturunkan sampai terverifikasi quote langsung.</li>
+    </ul>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><h2>Checklist sebelum eksekusi</h2></div>
+    <ol class="doc-list">
+      <li>Alamat kontrak di kedua pool sama persis dengan yang kamu maksud — bukan token peniru bersimbol sama.</li>
+      <li>Quote ulang harga di DEX tujuan tepat sebelum transaksi; selisih bisa hilang dalam hitungan detik.</li>
+      <li>LP riil sisi jual masih mencukupi untuk ukuran modalmu pada saat itu juga.</li>
+      <li>Untuk rute beda chain: bridge resmi token itu benar-benar ada dan mendukung kedua chain — verifikasi manual, halaman ini tidak mengklaimnya.</li>
+      <li>Gas di kedua chain tersedia di wallet yang benar.</li>
+      <li>Slippage disetel sadar, bukan asal longgar; approval token dibatasi jumlahnya, bukan unlimited.</li>
+      <li>Token tidak punya pajak transfer / honeypot / blacklist yang mengunci penjualan.</li>
+      <li>Uji nominal kecil dulu bila token atau rute baru pertama kali dipakai.</li>
+    </ol>
+    <p class="disclaimer">Scanner saja: halaman ini tidak menghubungkan wallet dan tidak mengeksekusi transaksi. Angka adalah estimasi dari data publik saat pemindaian, bukan jaminan hasil.</p>
+  </div>
+</section>
+
+<footer>
+  <span>DEX Arbitrage Terminal</span>
+  <span class="muted">Data: GeckoTerminal · DexScreener · LP dinilai dari sisi kuotasi riil</span>
+</footer>
+
+<script src="assets/app.js"></script>
+</body>
+</html>
